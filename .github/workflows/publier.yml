@@ -1,0 +1,34 @@
+name: Publier une version de ASSAO IS-OFFICE
+# Quand un APK validé est déposé dans publier/ (depuis le dépôt privé), cette automatisation le publie dans
+# Releases (ASSAO_IS-OFFICE.apk + version.json), puis efface le dépôt déposé de l'historique (dépôt léger).
+on:
+  push:
+    branches: [main]
+    paths: ["publier/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f publier/version.json ] || [ ! -f publier/ASSAO_IS-OFFICE.apk ]; then echo "Rien à publier"; exit 0; fi
+          J() { python3 -c "import json,sys;print(json.load(open('publier/version.json')).get(sys.argv[1],''))" "$1"; }
+          V=$(J version); S=$(J sha256); SC=$(J sceau); N=$(J notes)
+          echo "$S  publier/ASSAO_IS-OFFICE.apk" | sha256sum -c -
+          gh release delete "android-v$V" -y --cleanup-tag 2>/dev/null || true
+          gh release create "android-v$V" publier/ASSAO_IS-OFFICE.apk publier/version.json --latest \
+            --title "ASSAO IS-OFFICE $V pour Android" \
+            --notes "Téléchargez ASSAO_IS-OFFICE.apk et ouvrez-le sur le téléphone (Android 7 ou plus). Sceau attendu dans l'application : $SC. Empreinte SHA-256 de l'APK : $S. $N"
+      - name: Nettoyage (le dépôt garde seulement le README et cette automatisation)
+        run: |
+          git config user.name "ASSAO IS-OFFICE" && git config user.email "assao-is-office@users.noreply.github.com"
+          git checkout --orphan propre
+          git rm -rq --cached publier && rm -rf publier
+          git commit -qm "Dépôt de téléchargement de ASSAO IS-OFFICE (les APK sont dans Releases)"
+          git push -f origin propre:main
